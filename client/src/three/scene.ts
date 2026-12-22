@@ -26,7 +26,7 @@ import { Assets } from "./assets";
 import { Dropper } from "./dropper";
 import { Falls } from "./falls";
 import { Flights } from "./flights";
-import { clearMarkers, drawMarkers, markerAt } from "./markers";
+import { clearMarkers, drawMarkers, lightMarker, markerAt } from "./markers";
 import { type TableArt, drawTable, light } from "./tableArt";
 import { build } from "./things";
 
@@ -309,6 +309,7 @@ export class TableScene {
     if (this.#selected && !this.#items.has(this.#selected)) this.#clearSelection();
     if (!canAct) this.#clearSelection();
     if (news) this.#offer();
+    this.#chooseReady();
   }
 
   /** The mouth something falls in through, if going from `was` to `now` puts it into a grid things fall into. */
@@ -642,6 +643,7 @@ export class TableScene {
     const alias = this.#under(e, () => this.#pick());
     if (!alias) {
       this.#clearSelection();
+      this.#chooseReady();
       return;
     }
     this.#gestures.press(alias, input(e));
@@ -661,6 +663,8 @@ export class TableScene {
     if (alias === null) return;
     this.#controls.enabled = true;
     this.#drop(this.#items.get(alias));
+    this.#clearSelection();
+    this.#chooseReady();
   };
 
   #move = (e: PointerEvent) => {
@@ -674,8 +678,10 @@ export class TableScene {
         return;
       }
       this.#aim(e);
-      this.#hover = this.#canAct ? this.#pick() : null;
-      this.#renderer.domElement.style.cursor = this.#hover ? "grab" : "";
+      const marked = this.#selected ? markerAt(this.#ray, this.#markers) : null;
+      lightMarker(this.#markers, marked);
+      this.#hover = this.#canAct && !marked ? this.#pick() : null;
+      this.#renderer.domElement.style.cursor = marked ? "pointer" : this.#hover ? "grab" : "";
     }
     if (means === "drag") this.#carry(e);
   };
@@ -721,6 +727,12 @@ export class TableScene {
         return;
       case "tap":
         this.#choose(release.alias);
+        // It can't go anywhere: back to what's ready to be put down, if anything is.
+        void this.#hints?.then((hints) => {
+          if (hints.length || this.#selected !== release.alias || !this.#ready()) return;
+          this.#clearSelection();
+          this.#chooseReady();
+        });
         return;
       case "drop":
         return this.#putDown(e, release.alias, item);
@@ -736,7 +748,10 @@ export class TableScene {
     const hints = (this.#hintsFor === alias && this.#hints ? await this.#hints : []) ?? [];
     const to = wall ? inColumn(hints, wall.location) : this.#where(hints, item, at!);
     this.#clearSelection();
-    if (!isMove(to, item.object.location, this.#layout)) return this.#drop(item);
+    if (!isMove(to, item.object.location, this.#layout)) {
+      this.#drop(item);
+      return this.#chooseReady();
+    }
     await this.#send(alias, to, "free" in to ? (to.turn ?? this.#heldTurn) : undefined);
   }
 
@@ -793,6 +808,29 @@ export class TableScene {
     const item = this.#items.get(alias);
     const shape = item ? appearanceOf(this.#manifest, item.object)?.shape : undefined;
     this.#hooks.chosen?.({ alias, flip: shape === "card", roll: shape === "die" });
+  }
+
+  /** Something of the viewer's that the pack has chosen for them, waiting in an area. */
+  #ready(): string | null {
+    for (const { object } of this.#items.values()) {
+      if (!object.proto || object.owner !== this.#viewer || !this.#manifest.prototypes[object.proto]?.ready) continue;
+      if ("zone" in object.location && this.#layout.zone(object.location.zone)?.kind === "area") return object.id;
+    }
+    return null;
+  }
+
+  /** Chooses what's ready to be put down, if it can go anywhere and nothing else is in hand. */
+  #chooseReady() {
+    if (!this.#canAct || this.#selected || this.#hintsFor || this.#gestures.pressed) return;
+    const alias = this.#ready();
+    if (!alias) return;
+    this.#askHints(alias);
+    const asked = this.#hints;
+    void asked?.then((hints) => {
+      if (this.#hints !== asked || this.#gestures.pressed) return;
+      if (hints.length && this.#items.has(alias)) this.#choose(alias);
+      else this.#clearSelection();
+    });
   }
 
   /** Flips or throws what's chosen, for buttons outside the table. */
