@@ -155,6 +155,14 @@ pub enum Faces {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub enum HandVisibility {
+    #[default]
+    Owner,
+    Others,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum TakeBy {
     #[default]
     Owner,
@@ -243,6 +251,8 @@ pub struct PileZone {
 #[serde(rename_all = "camelCase")]
 pub struct HandZone {
     pub owner: String,
+    #[serde(default)]
+    pub visibility: HandVisibility,
     #[serde(default)]
     pub take_by: TakeBy,
 }

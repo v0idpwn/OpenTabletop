@@ -3,17 +3,18 @@
 
 use std::sync::Arc;
 
-use opentabletop_engine::manifest::{GridShape, TakeBy, Zone};
+use opentabletop_engine::manifest::{GridShape, HandVisibility, TakeBy, Zone};
 use opentabletop_engine::{
     Action, Cell, Filter, Location, Manifest, Room, RoomConfig, SpawnOptions, Verdict,
 };
 
-const PACKS: [(&str, &str); 10] = [
+const PACKS: [(&str, &str); 11] = [
     ("backgammon", include_str!("packs/backgammon.json")),
     ("checkers", include_str!("packs/checkers.json")),
     ("chess", include_str!("packs/chess.json")),
     ("crazy-eights", include_str!("packs/crazy-eights.json")),
     ("dominoes", include_str!("packs/dominoes.json")),
+    ("fireworks", include_str!("packs/fireworks.json")),
     ("five-dice", include_str!("packs/five-dice.json")),
     ("four-in-a-row", include_str!("packs/four-in-a-row.json")),
     ("four-walls", include_str!("packs/four-walls.json")),
@@ -72,6 +73,12 @@ fn details_the_engine_relies_on_survive_the_trip() {
 
     let chess = pack("chess");
     assert_eq!(chess.options["clock"].choices.len(), 4);
+
+    let fireworks = pack("fireworks");
+    let Zone::Hand(hand) = &fireworks.zones["hand-p1"] else {
+        panic!("a hand")
+    };
+    assert_eq!(hand.visibility, HandVisibility::Others);
 }
 
 #[test]

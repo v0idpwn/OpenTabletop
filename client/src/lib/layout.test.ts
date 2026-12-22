@@ -248,6 +248,39 @@ test("an upright grid: discs stand in the wall, and a ray from in front finds th
   assert.ok(!("cell" in layout.locate(0, -4, "red", 0)));
 });
 
+test("an outward hand faces away from its owner and spreads its cards side by side", () => {
+  const m = manifest("crazy-eights");
+  const outward: Manifest = {
+    ...m,
+    zones: {
+      ...m.zones,
+      "hand-p1": { kind: "hand", owner: "p1", visibility: "others" },
+    },
+  };
+  const layout = new Layout(outward);
+  const card = (id: string, location: Location): ClientObject => ({
+    id,
+    proto: "AS",
+    owner: "p1",
+    state: null,
+    faceUp: true,
+    value: null,
+    location,
+  });
+  const hand = [0, 1, 2].map((i) => card(`c${i}`, { zone: "hand-p1", index: i }));
+  const ownSpots = layout.place(hand, "p1");
+  near(ownSpots.get("c0")!.yaw, 0);
+  const ownGap = ownSpots.get("c1")!.x - ownSpots.get("c0")!.x;
+  assert.ok(ownGap > 6.3, `own cards should not overlap: gap ${ownGap}`);
+  const mid = ownSpots.get("c1")!;
+  assert.deepEqual(layout.locate(mid.x, mid.z, "p1", 3), { zone: "hand-p1", index: 1 });
+
+  const otherSpots = layout.place(hand, "p2");
+  near(otherSpots.get("c0")!.yaw, -Math.PI);
+  const otherGap = otherSpots.get("c1")!.x - otherSpots.get("c0")!.x;
+  assert.ok(otherGap > 6.3, `other cards should not overlap: gap ${otherGap}`);
+});
+
 test("a wall stands on the board between two squares, turned as its grid is", () => {
   const m = manifest("four-walls");
   const layout = new Layout(m);
