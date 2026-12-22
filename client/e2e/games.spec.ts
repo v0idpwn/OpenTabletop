@@ -205,9 +205,17 @@ test("Four Walls: with three players, a move can break a wall", async ({ table }
     if (await button.isEnabled()) {
       const walls = async () => (await p.things()).filter((t) => t.proto?.endsWith("-wall") && "cell" in t.location).length;
       const before = await walls();
+      const pieces = (await mine(p)).filter((t) => "zone" in t.location && t.location.zone === "board");
+      // With a piece already chosen, its markers change to the moves through a wall.
+      const chosen = (await p.firstMovable(pieces.map((t) => t.id))).id;
       await button.click();
       await expect(p.status).toHaveText(/^Move through a wall/);
-      const pieces = (await mine(p)).filter((t) => "zone" in t.location && t.location.zone === "board");
+      await p.page.waitForTimeout(500);
+      const places = (markers: Awaited<ReturnType<Player["markers"]>>) => markers.map((m) => m.location);
+      const shown = places(await p.markers());
+      await p.page.keyboard.press("Escape");
+      expect(shown).toEqual(places(await p.markersFor(chosen)));
+      await p.page.keyboard.press("Escape");
       const { markers } = await p.firstMovable(pieces.map((t) => t.id));
       await p.clickMarker(markers[0]!);
       await expect(p.status).toHaveText(/^(Build|Choose) a wall/);

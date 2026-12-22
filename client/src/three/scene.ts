@@ -318,6 +318,8 @@ export class TableScene {
     }
     if (this.#selected && !this.#items.has(this.#selected)) this.#clearSelection();
     if (!canAct) this.#clearSelection();
+    // Any change may change where the chosen thing can go: a button's, too, that moves nothing.
+    if (this.#selected && !this.#gestures.pressed) this.#askHints(this.#selected);
     if (news) this.#offer();
     this.#chooseReady();
   }
@@ -802,10 +804,14 @@ export class TableScene {
   // ---------------------------------------------------------------- choosing
 
   #askHints(alias: string) {
+    const again = this.#hintsFor === alias;
     this.#hintsFor = alias;
-    this.#hints = this.#hooks.hints(alias);
-    void this.#hints.then((hints) => {
-      if (this.#hintsFor !== alias) return;
+    const asked = this.#hooks.hints(alias);
+    this.#hints = asked;
+    void asked.then((hints) => {
+      if (this.#hintsFor !== alias || this.#hints !== asked) return;
+      // Asked again and nothing's different: the marker under the mouse stays lit.
+      if (again && JSON.stringify(hints) === JSON.stringify(this.#shown)) return;
       this.#shown = hints;
       const item = this.#items.get(alias);
       drawMarkers(this.#markers, hints, this.#layout, (l) => this.#count(l), item ? this.#lookOf(item.object) : null);
