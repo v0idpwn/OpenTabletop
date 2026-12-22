@@ -8,7 +8,8 @@ use opentabletop_engine::{
     Action, Cell, Filter, Location, Manifest, Room, RoomConfig, SpawnOptions, Verdict,
 };
 
-const PACKS: [(&str, &str); 11] = [
+const PACKS: [(&str, &str); 12] = [
+    ("arcana", include_str!("packs/arcana.json")),
     ("backgammon", include_str!("packs/backgammon.json")),
     ("checkers", include_str!("packs/checkers.json")),
     ("chess", include_str!("packs/chess.json")),
@@ -74,6 +75,9 @@ fn details_the_engine_relies_on_survive_the_trip() {
     let chess = pack("chess");
     assert_eq!(chess.options["clock"].choices.len(), 4);
 
+    let arcana = pack("arcana");
+    assert_eq!(arcana.prototypes.len(), 54);
+    assert_eq!(arcana.options["stacking"].default, "off");
     let fireworks = pack("fireworks");
     let Zone::Hand(hand) = &fireworks.zones["hand-p1"] else {
         panic!("a hand")

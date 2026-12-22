@@ -304,6 +304,14 @@ test("Five Dice: roll with the button, keep a die, roll with R", async ({ table 
   expect((await mover.thing(die.id)).value).toBe(kept);
 });
 
+test("Arcana", async ({ table }) => {
+  const players = await table.sitDown("Arcana");
+  const first = await whoseTurn(players);
+  const candidates = async (p: Player) => [...(await hand(p)), ...inZone(await p.things(), "stock").slice(-1)];
+  const to = await playOne(players, first, await candidates(first), "click");
+  expect("zone" in to && (to.zone === "discard" || to.zone.startsWith("hand-"))).toBe(true);
+});
+
 test("Fireworks: hands face outward, clue spends a token, next player plays a card", async ({ table }) => {
   const players = await table.sitDown("Fireworks");
   for (const p of players) {
