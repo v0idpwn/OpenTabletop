@@ -43,6 +43,20 @@ test("refuses an illegal drop and puts the piece back", async ({ table }) => {
   await expect(white!.status).toHaveText("Your move");
 });
 
+test("a piece let go near the edge of its own square stays there", async ({ table }) => {
+  const [white, black] = await table.sitDown("Chess");
+  const pawn = await pieceOn(white!, 4, 1);
+  const [x, y] = await white!.spotAt(cell(4, 1));
+  const [nx, ny] = await white!.spotAt(cell(4, 2));
+  // Toward e3, which is marked, but still on e2.
+  await white!.drag(pawn.id, [x + (nx - x) * 0.4, y + (ny - y) * 0.4]);
+  await white!.settle();
+  // Another move goes through, so it was still White's turn.
+  await white!.dragTo((await pieceOn(white!, 3, 1)).id, cell(3, 3));
+  await expect(black!.status).toHaveText("Your move");
+  expect((await white!.thing(pawn.id)).location).toEqual(cell(4, 1));
+});
+
 test("Escape clears the markers", async ({ table }) => {
   const [white] = await table.sitDown("Chess");
   const knight = await pieceOn(white!, 6, 0);
