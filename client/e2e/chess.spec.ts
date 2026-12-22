@@ -57,6 +57,22 @@ test("a piece let go near the edge of its own square stays there", async ({ tabl
   expect((await white!.thing(pawn.id)).location).toEqual(cell(4, 1));
 });
 
+test("a tall piece let go where it was picked up goes back", async ({ table }) => {
+  const [white, black] = await table.sitDown("Chess");
+  await white!.dragTo((await pieceOn(white!, 4, 1)).id, cell(4, 3));
+  await expect(black!.status).toHaveText("Your move");
+  await black!.dragTo((await pieceOn(black!, 0, 6)).id, cell(0, 5));
+  await expect(white!.status).toHaveText("Your move");
+  // Held by its middle, the king's under a pointer that's over e2, where it may go.
+  const king = await pieceOn(white!, 4, 0);
+  await white!.settle();
+  await white!.drag(king.id, await white!.pointAt(king.id));
+  await white!.settle();
+  await white!.dragTo((await pieceOn(white!, 3, 1)).id, cell(3, 3));
+  await expect(black!.status).toHaveText("Your move");
+  expect((await white!.thing(king.id)).location).toEqual(cell(4, 0));
+});
+
 test("Escape clears the markers", async ({ table }) => {
   const [white] = await table.sitDown("Chess");
   const knight = await pieceOn(white!, 6, 0);

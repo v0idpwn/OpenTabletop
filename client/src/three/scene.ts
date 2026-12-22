@@ -747,6 +747,13 @@ export class TableScene {
         });
         return;
       case "drop":
+        // Put back on its cell, though the pointer may be over the next one: a tall
+        // piece held by its head is, from where the camera looks.
+        if (release.back && item && "cell" in item.object.location) {
+          this.#drop(item);
+          this.#clearSelection();
+          return this.#chooseReady();
+        }
         return this.#putDown(e, release.alias, item);
     }
   };
