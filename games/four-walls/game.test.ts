@@ -469,3 +469,73 @@ test("whenever time runs out, the random wall is beside the piece that moved, wh
     assert.ok(h.result, "it ends");
   }
 });
+
+// ---------------------------------------------------------------- resigning
+
+const resign = (h: H, seat: Seat) => {
+  ok(h.press(seat, "resign"));
+  ok(h.press(seat, "resign:yes"));
+};
+
+test("two players: either may resign in anyone's turn, having been asked, and the other wins", () => {
+  for (const seat of ["red", "blue"] as const) {
+    const h = newGame();
+    placeAll(h);
+    assert.equal(h.press(seat, "resign:yes").ok, false, "it asks first");
+    ok(h.press(seat, "resign"));
+    ok(h.press(seat, "resign:no"));
+    assert.equal(h.result, null);
+    resign(h, seat);
+    const winner = seat === "red" ? "blue" : "red";
+    const name = seat === "red" ? "Red" : "Blue";
+    assert.deepEqual(h.result, { winners: [winner], reason: `${name} resigned.`, points: { [winner]: 1 } });
+    h.clock(200_000);
+  }
+});
+
+test("three players: whoever resigns is out, in any part of a turn, and the others play on", () => {
+  const three: Seat[] = ["red", "blue", "yellow"];
+  const pieces: [Seat, Kind, string][] = [["red", "round", "A1"], ["blue", "round", "D4"], ["yellow", "round", "G7"]];
+  const left = (h: H, seat: Seat) => h.table.objects().filter((o) => o.owner === seat && !o.proto!.endsWith("-wall")).length;
+
+  // In their own turn, with a wall in hand: it goes, and the next player moves.
+  const own = position(pieces, [], { seats: three });
+  ok(move(own, "A1", "A2"));
+  resign(own, "red");
+  assert.equal(own.result, null);
+  assert.equal(left(own, "red"), 0);
+  assert.equal(own.table.pile("red-tray").objects.length, 0);
+  assert.deepEqual([own.state.turn, own.state.phase], ["blue", "move"]);
+  ok(move(own, "D4", "D5"));
+  ok(build(own, "D5", "D6"));
+  assert.equal(own.state.turn, "yellow");
+  assert.equal(own.press("red", "resign").ok, false, "only once");
+
+  // In someone else's, between moving and building: they finish it.
+  const others = position(pieces, [], { seats: three });
+  ok(move(others, "A1", "A2"));
+  resign(others, "blue");
+  assert.deepEqual([others.state.turn, others.state.phase], ["red", "build"]);
+  ok(build(others, "A2", "A3"));
+  assert.equal(others.state.turn, "yellow");
+  assert.ok(hasWall(others, "A2", "A3"));
+  resign(others, "yellow");
+  assert.deepEqual(others.result?.winners, ["red"]);
+
+  // It can be what leaves the others walled off from each other.
+  const apart = position(pieces, around("G7"), { seats: three });
+  resign(apart, "blue");
+  assert.equal(apart.result?.reason, "Everyone is walled off. Red 48, Yellow 1.");
+});
+
+test("resigning while pieces are being placed: the others place theirs", () => {
+  for (const who of [0, 1, 2]) {
+    const h = newGame(["red", "blue", "yellow"]);
+    const seat = h.state.order[who]!;
+    resign(h, seat);
+    placeAll(h);
+    assert.equal(h.state.phase, "move");
+    assert.equal(h.table.objects({ zone: "board" }).length, 4);
+    assert.ok(h.state.order.length === 2 && !h.state.order.includes(seat));
+  }
+});

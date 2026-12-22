@@ -33,6 +33,7 @@ var pack = (() => {
     label,
     ...opts
   });
+  var row = (...children) => ({ kind: "row", children });
 
   // sdk/src/index.ts
   function defineManifest(manifest2) {
@@ -253,16 +254,50 @@ var pack = (() => {
     state.phase = "build";
     table.spawn(`${seat}-wall`, { zone: trayOf(seat) }, { owner: seat });
   }
-  function built(ctx) {
-    const { table, state } = ctx;
-    state.moved = null;
+  function whyOver({ table, state }) {
     const position = positionOf(table);
     const shared = areasOf(position).filter((a) => a.owners.length > 1);
-    if (!shared.length) return finish(ctx, "Everyone is walled off.");
-    const stuck = shared.every((a) => a.pieces.every((at2) => !movesFrom(position, at2, false).length));
-    if (stuck && state.order.every((s) => !state.breaks[s])) return finish(ctx, "Everyone is walled off or stuck.");
-    const at = state.order.indexOf(state.turn) + 1;
-    begin(ctx, [...state.order.slice(at), ...state.order.slice(0, at)]);
+    if (!shared.length) return "Everyone is walled off.";
+    const stuck = shared.every((a) => a.pieces.every((at) => !movesFrom(position, at, false).length));
+    return stuck && state.order.every((s) => !state.breaks[s]) ? "Everyone is walled off or stuck." : null;
+  }
+  function after(order, seat) {
+    const at = order.indexOf(seat) + 1;
+    return [...order.slice(at), ...order.slice(0, at)];
+  }
+  function built(ctx) {
+    const { state } = ctx;
+    state.moved = null;
+    const over = whyOver(ctx);
+    if (over) return finish(ctx, over);
+    begin(ctx, after(state.order, state.turn));
+  }
+  function resign(ctx, seat) {
+    const { table, state } = ctx;
+    const next = after(state.order, seat).filter((s) => s !== seat);
+    state.order = state.order.filter((s) => s !== seat);
+    state.resigned.push(seat);
+    if (next.length === 1) {
+      stopClock(ctx);
+      return ctx.end({ winners: next, reason: `${NAME[seat]} resigned.`, points: { [next[0]]: 1 } });
+    }
+    ctx.log(`${NAME[seat]} resigns`);
+    for (const zone of ["board", trayOf(seat)]) {
+      for (const o of table.objects({ zone })) if (o.owner === seat) table.remove(o.id);
+    }
+    if (state.phase === "place") {
+      state.toPlace = state.toPlace.filter((s) => s !== seat);
+      if (state.turn === seat) placed(ctx);
+      return;
+    }
+    const theirs = state.turn === seat;
+    if (!theirs && state.phase !== "move") return;
+    const over = whyOver(ctx);
+    if (over) return finish(ctx, over);
+    if (!theirs) return;
+    state.moved = null;
+    state.choices = [];
+    begin(ctx, next);
   }
   function finish(ctx, why) {
     stopClock(ctx);
@@ -326,6 +361,8 @@ var pack = (() => {
       setActive([order[0]]);
       return {
         order,
+        resigned: [],
+        resigning: [],
         turn: order[0],
         phase: "place",
         toPlace: [...order.slice(1), ...order.toReversed()],
@@ -342,6 +379,12 @@ var pack = (() => {
         if (state.deadline === null) return;
         if (ctx.now >= state.deadline) playForThem(ctx);
         else ctx.timer("tick", Math.min(1e3, state.deadline - ctx.now));
+        return;
+      }
+      if (intent.kind === "button" && intent.button.startsWith("resign")) {
+        state.resigning = state.resigning.filter((s) => s !== intent.seat);
+        if (intent.button === "resign") state.resigning.push(intent.seat);
+        else if (intent.button === "resign:yes") resign(ctx, intent.seat);
         return;
       }
       const seat = state.turn;
@@ -432,9 +475,14 @@ var pack = (() => {
     },
     ui(seat, { table, state, result }) {
       const panels = [];
-      const three = state.order.length > 2;
+      const three = state.order.length + state.resigned.length > 2;
       const position = positionOf(table);
       const areas = areasOf(position);
+      const giveUp = [];
+      if (!result && seat !== null && state.order.includes(seat)) {
+        if (state.resigning.includes(seat)) giveUp.push(text("Resign the game?", "strong"), row(button("resign:yes", "Yes, resign"), button("resign:no", "Play on")));
+        else giveUp.push(button("resign", "Resign"));
+      }
       panels.push({
         id: "land",
         title: "Land",
@@ -445,7 +493,9 @@ var pack = (() => {
             head: three ? ["", "Squares", "Wallbreak"] : ["", "Squares"],
             // While pieces are still going down, the whole board would be the first one's.
             rows: state.order.map((s) => [NAME[s], state.phase === "place" ? 0 : landOf(areas, s).total, ...three ? [state.breaks[s] ? "ready" : "used"] : []])
-          }
+          },
+          ...state.resigned.map((s) => text(`${NAME[s]} resigned.`, "muted")),
+          ...giveUp
         ]
       });
       if (!result && seat !== null && seat === state.turn) {

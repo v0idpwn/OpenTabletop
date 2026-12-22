@@ -20,8 +20,11 @@
 // - A player who can't move is passed over, but not if breaking a wall would let them.
 // - The game ends when no area has pieces of two players in it. One where they've shut
 //   each other in, so that none can move, stays shared for good: it doesn't hold up the
-//   end (unless a wall may still be broken), and it's nobody's. An area with one player's pieces only is theirs, a point a square. The most
-//   points win; if that's a tie, the largest single area; if that is too, they share it.
+//   end (unless a wall may still be broken), and it's nobody's. An area with one
+//   player's pieces only is theirs, a point a square. The most points win; if that's
+//   a tie, the largest single area; if that is too, they share it.
+// - Anyone may resign, at any time. Of two players, the other wins. Of three, their
+//   pieces are taken off, their walls stay, and the others play on.
 //
 // A turn, both parts of it, has 90 seconds. When they run out, what's left of it is
 // done at random. The rules can't set a timer while they lay out the table, so the
@@ -31,6 +34,7 @@ import {
   button,
   defineGame,
   defineManifest,
+  row,
   sameCell,
   text,
   type AreaZone,
@@ -138,6 +142,10 @@ type Square = { col: number; row: number };
 export type State = {
   /** The seats playing, whoever goes first at the front. */
   order: Seat[];
+  /** Those who have resigned. */
+  resigned: Seat[];
+  /** Those who have pressed "Resign", and are asked whether they mean it. */
+  resigning: Seat[];
   turn: Seat;
   /**
    * What `turn` is to do. "choose": a ○ moved to where either of two walls could
@@ -367,19 +375,61 @@ function moved(ctx: Ctx, breaks: DeepReadonly<Wall> | null) {
   table.spawn(`${seat}-wall`, { zone: trayOf(seat) }, { owner: seat });
 }
 
-/** `turn`'s wall is up: the end, or the next player's turn. */
-function built(ctx: Ctx) {
-  const { table, state } = ctx;
-  state.moved = null;
+/** Why the game is over, if it is. */
+function whyOver({ table, state }: Ctx): string | null {
   const position = positionOf(table);
   const shared = areasOf(position).filter((a) => a.owners.length > 1);
-  if (!shared.length) return finish(ctx, "Everyone is walled off.");
+  if (!shared.length) return "Everyone is walled off.";
   // Pieces keep to their area, so if none in it can move, none ever will, and
   // nobody can build there: only breaking a wall could change that.
   const stuck = shared.every((a) => a.pieces.every((at) => !movesFrom(position, at, false).length));
-  if (stuck && state.order.every((s) => !state.breaks[s])) return finish(ctx, "Everyone is walled off or stuck.");
-  const at = state.order.indexOf(state.turn) + 1;
-  begin(ctx, [...state.order.slice(at), ...state.order.slice(0, at)]);
+  return stuck && state.order.every((s) => !state.breaks[s]) ? "Everyone is walled off or stuck." : null;
+}
+
+/** The seats in turn, from the one after `seat` round to `seat` itself. */
+function after(order: readonly Seat[], seat: Seat): Seat[] {
+  const at = order.indexOf(seat) + 1;
+  return [...order.slice(at), ...order.slice(0, at)];
+}
+
+/** `turn`'s wall is up: the end, or the next player's turn. */
+function built(ctx: Ctx) {
+  const { state } = ctx;
+  state.moved = null;
+  const over = whyOver(ctx);
+  if (over) return finish(ctx, over);
+  begin(ctx, after(state.order, state.turn));
+}
+
+/** `seat` gives up: the last one left wins, or the others play on without them. */
+function resign(ctx: Ctx, seat: Seat) {
+  const { table, state } = ctx;
+  const next = after(state.order, seat).filter((s) => s !== seat);
+  state.order = state.order.filter((s) => s !== seat);
+  state.resigned.push(seat);
+  if (next.length === 1) {
+    stopClock(ctx);
+    return ctx.end({ winners: next, reason: `${NAME[seat]} resigned.`, points: { [next[0]!]: 1 } });
+  }
+  ctx.log(`${NAME[seat]} resigns`);
+  // Their pieces go, and a wall they had yet to build; those they built stay.
+  for (const zone of ["board", trayOf(seat)] as const) {
+    for (const o of table.objects({ zone })) if (o.owner === seat) table.remove(o.id);
+  }
+  if (state.phase === "place") {
+    state.toPlace = state.toPlace.filter((s) => s !== seat);
+    if (state.turn === seat) placed(ctx);
+    return;
+  }
+  const theirs = state.turn === seat;
+  // In the middle of someone else's turn: they still have their wall to build.
+  if (!theirs && state.phase !== "move") return;
+  const over = whyOver(ctx);
+  if (over) return finish(ctx, over);
+  if (!theirs) return;
+  state.moved = null;
+  state.choices = [];
+  begin(ctx, next);
 }
 
 function finish(ctx: Ctx, why: string) {
@@ -451,6 +501,8 @@ export default defineGame(manifest, {
     setActive([order[0]!]);
     return {
       order,
+      resigned: [],
+      resigning: [],
       turn: order[0]!,
       phase: "place",
       toPlace: [...order.slice(1), ...order.toReversed()],
@@ -468,6 +520,13 @@ export default defineGame(manifest, {
       if (state.deadline === null) return;
       if (ctx.now >= state.deadline) playForThem(ctx);
       else ctx.timer("tick", Math.min(1000, state.deadline - ctx.now));
+      return;
+    }
+    // At any time, in anyone's turn.
+    if (intent.kind === "button" && intent.button.startsWith("resign")) {
+      state.resigning = state.resigning.filter((s) => s !== intent.seat);
+      if (intent.button === "resign") state.resigning.push(intent.seat);
+      else if (intent.button === "resign:yes") resign(ctx, intent.seat);
       return;
     }
     const seat = state.turn;
@@ -569,9 +628,14 @@ export default defineGame(manifest, {
 
   ui(seat, { table, state, result }) {
     const panels: Panel[] = [];
-    const three = state.order.length > 2;
+    const three = state.order.length + state.resigned.length > 2;
     const position = positionOf(table);
     const areas = areasOf(position);
+    const giveUp: UiNode[] = [];
+    if (!result && seat !== null && state.order.includes(seat)) {
+      if (state.resigning.includes(seat)) giveUp.push(text("Resign the game?", "strong"), row(button("resign:yes", "Yes, resign"), button("resign:no", "Play on")));
+      else giveUp.push(button("resign", "Resign"));
+    }
     panels.push({
       id: "land",
       title: "Land",
@@ -583,6 +647,8 @@ export default defineGame(manifest, {
           // While pieces are still going down, the whole board would be the first one's.
           rows: state.order.map((s) => [NAME[s], state.phase === "place" ? 0 : landOf(areas, s).total, ...(three ? [state.breaks[s] ? "ready" : "used"] : [])]),
         },
+        ...state.resigned.map((s) => text(`${NAME[s]} resigned.`, "muted")),
+        ...giveUp,
       ],
     });
 

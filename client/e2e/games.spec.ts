@@ -172,6 +172,10 @@ test("Four Walls: place, move and build, by dragging and by clicking", async ({ 
   expect(await first.page.evaluate(() => localStorage.getItem("opentabletop.folded.How to play"))).toBe("yes");
   await first.settle();
   await first.page.screenshot({ path: info.outputPath("two.png") });
+  // Giving up asks first, and can be done in anyone's turn.
+  await second.button("Resign").click();
+  await second.button("Yes, resign").click();
+  await expect(first.page.locator(".result")).toContainText(/You won!.* resigned\./s);
 });
 
 test("Four Walls: a piece stays in hand while the clock ticks", async ({ table }) => {
