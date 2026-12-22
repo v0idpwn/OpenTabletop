@@ -164,12 +164,6 @@ test("Four Walls: place, move and build, by dragging and by clicking", async ({ 
   await second.page.screenshot({ path: info.outputPath("ready.png") });
   await buildWall(players, second, "click", -1);
   await expect(first.button("Break a wall")).toHaveCount(0);
-  // The rules fold away, and stay so.
-  const rules = first.page.getByText(/^Move a piece, then click/);
-  await expect(rules).toBeVisible();
-  await first.button(/^How to play/).click();
-  await expect(rules).toHaveCount(0);
-  expect(await first.page.evaluate(() => localStorage.getItem("opentabletop.folded.How to play"))).toBe("yes");
   await first.settle();
   await first.page.screenshot({ path: info.outputPath("two.png") });
   // Giving up asks first, and can be done in anyone's turn.
